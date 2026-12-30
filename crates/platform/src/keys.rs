@@ -46,6 +46,9 @@ pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
+/// How many keys were pressed, and how often one that is held has repeated. Not which.
+pub static TAPS: AtomicU32 = AtomicU32::new(0);
+pub static REPEATS: AtomicU32 = AtomicU32::new(0);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// When keys for a screenshot were pressed last, in milliseconds since the start of Windows; 0 for never.
 static SNIP: AtomicU64 = AtomicU64::new(0);
@@ -369,6 +372,10 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                         if let Some(p) = post.as_ref() {
                             p(Key::SwitchDone);
                         }
+                    }
+                    if down {
+                        let n = if m.down[k.vkCode as usize & 255] { &REPEATS } else { &TAPS };
+                        n.fetch_add(1, Relaxed);
                     }
                     let v = m.step(k.vkCode as u16, down, &on, k.time, injected);
                     if v.key == Some(Key::Native(VK_S.0, true)) {

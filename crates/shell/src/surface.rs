@@ -3,6 +3,7 @@
 use crate::state::{Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
+use smooth_compose::cat::{Cat, Paws};
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
@@ -248,6 +249,7 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
+    cat: Option<(Rect, Cat)>,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
@@ -277,6 +279,7 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            cat: None,
             marquee: None,
             sprites: HashMap::new(),
             gone: vec![],
@@ -406,6 +409,18 @@ impl Page {
                     self.drop_part(&w.2.visual);
                 }
             }
+        }
+        let place = self.out.cat.map(|r| px(r, k));
+        let outfit = crate::views::settings::outfit(cx.st.cfg.bar.cat);
+        if self.cat.as_ref().is_some_and(|c| Some(c.0) != place || c.1.outfit != outfit || c.1.stale()) {
+            if let Some((_, c)) = self.cat.take() {
+                self.drop_part(&c.visual);
+            }
+        }
+        if let (Some(r), None) = (place, &self.cat) {
+            let c = Cat::new(cx.gfx, r, k, outfit)?;
+            kids.InsertAtTop(&c.visual)?;
+            self.cat = Some((r, c));
         }
         match self.out.marquee.clone() {
             Some((r, t, s)) => {
@@ -612,6 +627,11 @@ impl Page {
     pub fn levels(&self, v: &[f32; 5], time: Duration) {
         if let Some(w) = &self.wave {
             let _ = w.2.set(v, time);
+        }
+    }
+    pub fn pose(&self, p: Paws, on: Option<Spring>) {
+        if let Some((_, c)) = &self.cat {
+            let _ = c.pose(p, on);
         }
     }
     pub fn has_wave(&self) -> bool {

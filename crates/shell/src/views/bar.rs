@@ -140,7 +140,13 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Cat => {
+            use smooth_core::config::Outfit;
+            // A click dresses it in the next outfit.
+            let next = |o: Outfit| Outfit::ALL[(o as usize + 1) % Outfit::ALL.len()];
+            Some((format!("{}: {}", super::settings::island_name(i), super::settings::outfit_name(st.cfg.bar.cat)), Act::Set(std::rc::Rc::new(move |c| c.bar.cat = next(c.bar.cat)))))
+        }
+        Island::Status | Island::Apps | Island::Tray | Island::System => None,
     }
 }
 
@@ -268,6 +274,26 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        Island::Cat => {
+            let (w, h) = smooth_compose::cat::SIZE;
+            return f.add(w, |ui, r| ui.out.cat = Some(rect(r.x, r.cy() - h / 2.0, w, h)));
+        }
+        Island::System => {
+            for (n, part) in [Island::Cpu, Island::Memory].into_iter().enumerate() {
+                if n > 0 {
+                    f.add(1.0, |ui, r| ui.p.fill(rect(r.x, 12.0, 1.0, r.h - 24.0), 0.5, c.track));
+                }
+                let from = f.x;
+                island(f, st, ctx, part);
+                let r = rect(from + 3.0, 4.0, f.x - from - 6.0, f.h - 8.0);
+                if let (Some(ui), Some((label, act))) = (&mut f.ui, whole(st, part)) {
+                    let s = ui.spot(r, &label, 16.0, act);
+                    s.alt = Act::Open(What::Menu(Menu::Bar));
+                    s.detail = detail(st, part);
+                }
+            }
+            return;
+        }
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {

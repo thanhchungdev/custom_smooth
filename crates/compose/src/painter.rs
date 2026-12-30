@@ -277,6 +277,23 @@ impl<'a> Painter<'a> {
             Some(g)
         }
     }
+    /// A line of curves from `from`, each with two handles and an end. Filled, it is closed below the line.
+    pub fn curve(&self, from: (f32, f32), to: &[[f32; 6]], fill: Option<Color>, line: Option<(f32, Color)>) {
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(from.0, from.1), if fill.is_some() { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW });
+            for t in to {
+                s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(t[0], t[1]), point2: v2(t[2], t[3]), point3: v2(t[4], t[5]) });
+            }
+            s.EndFigure(D2D1_FIGURE_END_OPEN);
+        });
+        let Some(g) = g else { return };
+        if let Some(b) = fill.and_then(|c| self.brush(c)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+        if let Some((width, b)) = line.and_then(|(w, c)| Some((w, self.brush(c)?))) {
+            unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
+        }
+    }
     /// An arc from twelve o'clock, clockwise; `from` and `to` in 0..=1.
     #[allow(clippy::too_many_arguments)]
     pub fn arc(&self, x: f32, y: f32, radius: f32, width: f32, from: f32, to: f32, col: Color) {

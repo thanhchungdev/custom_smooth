@@ -38,17 +38,19 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
-    // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
-    let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
+    // At the end of the row, the cat or the button for the desktop goes to the corner, where Windows has its own. Processor
+    // and memory at its beginning go to the other one. The rest stays in the middle.
+    let whole = items.clone();
+    let mut right = items.pop_if(|i| matches!(i.kind, Island::ShowDesktop | Island::Cat)).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
+    let aside = items.first().is_some_and(|i| i.kind == Island::System) && grown.is_none_or(|g| g.0 != Island::System);
+    let mut left = aside.then(|| items.remove(0)).map(|i| Placed { kind: i.kind, x: MARGIN, w: i.w });
     let mut placed = row(&items, ctx.w, GAP);
-    let corner = corner.filter(|c| {
-        let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
-        if !room {
-            items.push(Item { kind: c.kind, w: c.w });
-            placed = row(&items, ctx.w, GAP);
-        }
-        room
-    });
+    let clear_left = |placed: &[Placed<Island>], c: &Placed<Island>| placed.first().is_none_or(|p| c.x + c.w + GAP <= p.x);
+    let clear_right = |placed: &[Placed<Island>], c: &Placed<Island>| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
+    if !left.as_ref().is_none_or(|c| clear_left(&placed, c)) || !right.as_ref().is_none_or(|c| clear_right(&placed, c)) {
+        (left, right) = (None, None);
+        placed = row(&whole, ctx.w, GAP);
+    }
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
@@ -59,8 +61,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         };
         placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
     }
-    // Like everything next to a panel, it leaves when there is no room for both.
-    placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
+    // Like everything next to a panel, they leave when there is no room for both.
+    let (left, right) = (left.filter(|c| clear_left(&placed, c)), right.filter(|c| clear_right(&placed, c)));
+    placed.splice(0..0, left);
+    placed.extend(right);
     let bottom = st.cfg.bar.edge == Edge::Bottom;
     let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
     let place = |p: Placed<Island>| {
@@ -224,11 +228,47 @@ mod tests {
         assert_eq!(v[v.len() - 2].1.right() + GAP, v[v.len() - 1].1.x);
     }
     #[test]
+    fn the_cat_sits_in_the_corner() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let before = islands(&st, &sh, &mut ctx, None);
+        st.cfg.bar.order.push(Island::Cat);
+        let mut after = islands(&st, &sh, &mut ctx, None);
+        let (i, r) = after.pop().unwrap();
+        assert_eq!((i, r.right()), (Island::Cat, ctx.w - MARGIN));
+        assert_eq!(after, before);
+    }
+    #[test]
+    fn processor_and_memory_go_to_the_left_corner() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.order = vec![Island::Pill, Island::Apps, Island::Status];
+        let before = islands(&st, &sh, &mut ctx, None);
+        st.cfg.bar.order.insert(0, Island::System);
+        st.cfg.bar.order.push(Island::Cat);
+        let after = islands(&st, &sh, &mut ctx, None);
+        assert_eq!((after[0].0, after[0].1.x), (Island::System, MARGIN));
+        assert_eq!((after[4].0, after[4].1.right()), (Island::Cat, ctx.w - MARGIN));
+        assert_eq!(after[1..4], before[..], "the others stay in the middle");
+        // It gives way to a panel that needs its place.
+        let v = islands(&st, &sh, &mut ctx, Some((Island::Pill, (1700.0, 500.0))));
+        assert!(!v.iter().any(|(i, _)| *i == Island::System));
+        // Nothing ever lies on something else, however narrow the screen.
+        for w in (600..1920).step_by(20) {
+            let v = islands(&st, &sh, &mut screen(w as f32, 864.0).0, None);
+            assert!(v.windows(2).all(|p| p[0].1.right() + GAP <= p[1].1.x + 0.01), "{v:?} on {w}");
+        }
+        // Anywhere else it is one of the row.
+        st.cfg.bar.order.swap(0, 1);
+        let v = islands(&st, &sh, &mut ctx, None);
+        assert_eq!((v[1].0, v[0].1.right() + GAP), (Island::System, v[1].1.x));
+    }
+    #[test]
     fn a_full_bar_gives_up_widgets_before_apps() {
         let sh = shared();
         let mut st = screen(0.0, 0.0).1;
         // One that may stand apart from the row has a test of its own.
-        st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| *i != Island::ShowDesktop).collect();
+        st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| !matches!(i, Island::ShowDesktop | Island::Cat)).collect();
         for w in [1920.0, 1366.0, 1080.0, 800.0] {
             let mut ctx = screen(w, 900.0).0;
             let v = islands(&st, &sh, &mut ctx, None);

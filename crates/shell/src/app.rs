@@ -205,6 +205,8 @@ pub struct App {
     visible: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
+    /// The cat is being told what happens.
+    petted: bool,
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
@@ -313,6 +315,7 @@ impl App {
             game: false,
             visible: true,
             listening: None,
+            petted: false,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             failed: 0,
@@ -492,7 +495,7 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::System);
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
@@ -525,6 +528,14 @@ impl App {
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
+        }
+        let pet = bar && self.st.cfg.bar.order.contains(&Island::Cat);
+        if std::mem::replace(&mut self.petted, pet) != pet {
+            if pet {
+                os::pet::start(self.link.post(Msg::Cat));
+            } else {
+                os::pet::stop();
+            }
         }
         let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
@@ -945,6 +956,13 @@ impl App {
                     s.levels(&v, Duration::from_millis(60));
                 }
             }
+            Msg::Cat(p) => {
+                let p = if self.petted { p } else { Default::default() };
+                let paws = smooth_compose::cat::Paws { left: p.left, right: p.right, awake: p.awake, grip: p.grip, click: p.click, mouse: p.mouse };
+                for s in &self.screens {
+                    s.pose(paws, self.motion.follow());
+                }
+            }
             Msg::Sound(s) => {
                 // While a slider is being dragged it knows better.
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
@@ -1319,7 +1337,8 @@ impl App {
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips) {
+        let cat = self.st.cfg.bar.order.contains(&Island::Cat);
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || cat) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2134,7 +2153,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.order.contains(&Island::Cat))
         };
         if g(&was) != g(&now) {
             self.take_over();
@@ -2218,6 +2237,7 @@ impl App {
         self.screen_time();
         self.save();
         audio::stop_listening();
+        os::pet::stop();
         keys::stop();
         tray::stop();
         self.screens.clear();

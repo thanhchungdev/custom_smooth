@@ -41,6 +41,30 @@ pub fn run(args: &[String]) -> Result<()> {
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         let name = args.first().map_or("bar", |s| s.as_str());
+        if name == "cats" {
+            // Everything the cat does, one below the other.
+            use smooth_compose::cat::{draw, Outfit, Paws, SIZE};
+            let o = Outfit::ALL[val("outfit").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0).min(Outfit::ALL.len() - 1)];
+            let p = Paws::default();
+            let all = [
+                p,
+                Paws { right: true, awake: true, ..p },
+                Paws { awake: true, ..p },
+                Paws { left: true, awake: true, ..p },
+                Paws { grip: true, mouse: (-1.0, 0.0), ..p },
+                Paws { grip: true, ..p },
+                Paws { grip: true, mouse: (1.0, -1.0), ..p },
+                Paws { grip: true, click: true, mouse: (1.0, 0.5), ..p },
+            ];
+            let (w, h) = (((SIZE.0 + 8.0) * 2.0 * scale) as u32, ((SIZE.1 + 8.0) * 4.0 * scale) as u32);
+            let bgra = gfx.offscreen(w, h, scale, |p| {
+                p.fill(p.area(), 0.0, rgb(0x2a2f2c));
+                for (i, a) in all.iter().enumerate() {
+                    draw(p, rect(4.0 + (i % 2) as f32 * (SIZE.0 + 8.0), 4.0 + (i / 2) as f32 * (SIZE.1 + 8.0), SIZE.0, SIZE.1), o, a);
+                }
+            })?;
+            return os::image::save_png(std::path::Path::new(args.get(1).map_or("cats.png", |s| s.as_str())), &Pixels { w, h, bgra });
+        }
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
             let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && smooth_core::i18n::find(a).is_none() && !a.contains('=')).collect();
@@ -106,6 +130,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start
         }
         "code" => What::Code,
+        "cat" => What::Island(Island::Cat),
+        "system" => What::Island(Island::System),
         "update" | "updating" | "updated" | "stuck" => {
             st.update = new_version(name != "updated");
             match name {
@@ -421,6 +447,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
                 let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
                 p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
             }
+        }
+        if let Some(r) = out.cat {
+            smooth_compose::cat::draw(p, r, views::settings::outfit(st.cfg.bar.cat), &Default::default());
         }
         if let Some((r, t, s)) = &out.marquee {
             p.text(t, *r, *s);

@@ -713,6 +713,11 @@ impl Overlay {
             s.page.levels(v, time);
         }
     }
+    pub fn pose(&self, p: smooth_compose::cat::Paws, on: Option<smooth_motion::Spring>) {
+        for (_, s) in &self.bar {
+            s.page.pose(p, on);
+        }
+    }
     pub fn has_wave(&self) -> bool {
         self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
     }

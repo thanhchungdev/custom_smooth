@@ -2,6 +2,7 @@
 pub mod agents;
 pub mod bubble;
 pub mod calc;
+pub mod cat;
 pub mod codes;
 pub mod config;
 pub mod date;

@@ -49,6 +49,10 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
+choice!(
+    /// What the cat on the bar wears.
+    Outfit { Plain, Thunder, Hero, Robot, Ninja }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -105,6 +109,10 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    /// Processor and memory in one island.
+    System,
+    /// A cat that types along.
+    Cat,
 }
 
 impl Island {
@@ -122,6 +130,8 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::System,
+        Island::Cat,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -199,6 +209,7 @@ pub struct Bar {
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
+    pub cat: Outfit,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -351,6 +362,7 @@ impl Default for Bar {
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
+            cat: Outfit::Plain,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),

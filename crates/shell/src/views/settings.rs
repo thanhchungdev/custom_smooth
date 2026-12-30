@@ -192,6 +192,29 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::System => "CPU + RAM",
+        Island::Cat => "Bongo Cat",
+    }
+}
+
+pub fn outfit(o: Outfit) -> smooth_compose::cat::Outfit {
+    use smooth_compose::cat::Outfit as To;
+    match o {
+        Outfit::Plain => To::Plain,
+        Outfit::Thunder => To::Thunder,
+        Outfit::Hero => To::Hero,
+        Outfit::Robot => To::Robot,
+        Outfit::Ninja => To::Ninja,
+    }
+}
+pub fn outfit_name(o: Outfit) -> &'static str {
+    let vi = smooth_core::i18n::language_code() == "vi";
+    match o {
+        Outfit::Plain => if vi { "Mặc định" } else { "Plain" },
+        Outfit::Thunder => if vi { "Thần sấm" } else { "Thunder" },
+        Outfit::Hero => if vi { "Hiệp sĩ" } else { "Hero" },
+        Outfit::Robot => if vi { "Rô-bốt" } else { "Robot" },
+        Outfit::Ninja => "Ninja",
     }
 }
 
@@ -268,6 +291,10 @@ fn rows(l: &mut List, p: Page) {
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
+            }
+            if cfg.bar.order.contains(&Island::Cat) {
+                let items: Vec<Pick> = Outfit::ALL.iter().map(|&o| (outfit_name(o), cfg.bar.cat == o, Rc::new(move |c: &mut Config| c.bar.cat = o) as Change)).collect();
+                l.pick("Bongo Cat", "", &items);
             }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);

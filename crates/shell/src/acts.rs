@@ -1,6 +1,6 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
-use crate::jobs;
+use crate::jobs::{self, Msg};
 use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
@@ -214,6 +214,9 @@ impl App {
             }
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
+                if let Some(notify::Note { link: None, args: Some(args), aumid, .. }) = &note {
+                    return self.tell(id, aumid.clone(), args.clone(), self.st.sender(note.as_ref().unwrap()));
+                }
                 self.dismiss(id);
                 match note {
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
@@ -458,7 +461,7 @@ impl App {
         }
     }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
-    fn show(&mut self, id: &str) {
+    pub fn show(&mut self, id: &str) {
         // On whatever screen it is.
         let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
         let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {
@@ -467,6 +470,22 @@ impl App {
         self.close(false);
         self.poke(id, Poke::Hop(STEP));
         wins::activate(w);
+    }
+    /// A click on something an app said, when only the app knows what it is about.
+    fn tell(&mut self, note: u32, aumid: String, args: String, app: String) {
+        self.forget(note);
+        self.expect();
+        self.close(false);
+        let (link, notes) = (self.link.clone(), self.to.notes.clone());
+        util::thread("notification", move || {
+            if !notify::activate(&aumid, &args) {
+                link.send(Msg::Untold(app));
+            }
+            // Not before: some programs forget what it was about as soon as it is gone.
+            if let Some(to) = notes {
+                let _ = to.send(notify::Cmd::Remove(note));
+            }
+        });
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
@@ -487,6 +506,12 @@ impl App {
     fn dismiss(&mut self, id: u32) {
         if id != 0 {
             self.to.notes(notify::Cmd::Remove(id));
+        }
+        self.forget(id);
+    }
+    /// Take it off the screen.
+    fn forget(&mut self, id: u32) {
+        if id != 0 {
             self.st.notes.retain(|n| n.id != id);
         }
         if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {

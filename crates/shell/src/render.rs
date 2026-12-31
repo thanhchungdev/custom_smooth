@@ -659,6 +659,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         at: utc - ago,
         face: None,
         link: None,
+        args: None,
     };
     st.notes = vec![
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),

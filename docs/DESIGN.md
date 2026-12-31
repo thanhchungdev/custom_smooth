@@ -226,8 +226,10 @@ the time of that file and its write-ahead log: asking Windows for the list takes
 50 of them was all the work an idle Smooth did (`core/looks.rs`). If reading ever stops working, the icon of the app
 is shown instead.
 
-The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
-comes forward instead. A message never puts a window away, as a click on the icon does.
+The same text can say where a click leads. An address that anybody can open is opened. What only the sender understands is handed to the sender as Windows
+would, through the class it registered for that (`INotificationActivationCallback`): in the registry, in the manifest of its package, or in its shortcut in the
+Start menu. The notification is removed only afterwards, as some programs forget what it was about once it is gone. A program without such a class, or whose
+notification says nothing, only comes forward: Windows tells it about clicks inside of its own process, where nobody else gets. A message never puts a window away, as a click on the icon does.
 
 ## Uninstalling
 

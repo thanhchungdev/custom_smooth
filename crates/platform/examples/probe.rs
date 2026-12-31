@@ -103,6 +103,13 @@ fn main() {
                 }));
                 wait(2500);
             }
+            "activators" => {
+                for id in std::env::args().skip(2) {
+                    let t = Instant::now();
+                    println!("{id}: {:?} {:?}", apps::activator(&id), t.elapsed());
+                }
+                break;
+            }
             "files" => {
                 for q in ["smooth", "zdj", "pdf"] {
                     let t = Instant::now();

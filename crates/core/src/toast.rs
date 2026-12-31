@@ -61,15 +61,44 @@ pub fn face(xml: &str) -> Option<Face> {
     None
 }
 
-/// Where a click on it leads, if that is an address anybody can open. Everything else in `launch` is
-/// for the program that sent it.
-pub fn link(xml: &str) -> Option<String> {
+/// What is said about the notification as a whole.
+fn root(xml: &str) -> Option<&str> {
     let rest = &xml[xml.find("<toast")? + 6..];
-    let tag = &rest[..end_of_tag(rest)?];
-    if !tag.starts_with(char::is_whitespace) || !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
+    Some(&rest[..end_of_tag(rest)?]).filter(|t| t.starts_with(char::is_whitespace))
+}
+/// Where a click on it leads, if that is an address anybody can open. Everything else in `launch` is
+/// for the program that sent it, see `args`.
+pub fn link(xml: &str) -> Option<String> {
+    let tag = root(xml)?;
+    if !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
         return None;
     }
     attr(tag, "launch").filter(|l| is_link(l))
+}
+/// What the program that sent it wants to be told on a click. Only that program knows what it means.
+pub fn args(xml: &str) -> Option<String> {
+    let tag = root(xml)?;
+    if attr(tag, "activationType").is_some_and(|t| !["foreground", "background"].iter().any(|k| t.eq_ignore_ascii_case(k))) {
+        return None;
+    }
+    attr(tag, "launch").filter(|l| !l.is_empty())
+}
+/// The class that is told about clicks, from the manifest of a package. `app` is one of the programs in it.
+pub fn activator(manifest: &str, app: &str) -> Option<String> {
+    let mut rest = manifest;
+    while let Some(i) = rest.find("<Application") {
+        rest = &rest[i + 12..];
+        let Some(end) = end_of_tag(rest) else { break };
+        let tag = &rest[..end];
+        if !tag.starts_with(char::is_whitespace) || attr(tag, "Id").is_none_or(|id| id != app) {
+            continue;
+        }
+        let own = &rest[end..];
+        let own = &own[..own.find("</Application>").unwrap_or(own.len())];
+        let at = &own[own.find(":ToastNotificationActivation")? + 28..];
+        return attr(&at[..end_of_tag(at)?], "ToastActivatorCLSID");
+    }
+    None
 }
 /// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path.
 fn is_link(s: &str) -> bool {
@@ -191,6 +220,36 @@ mod tests {
             r#"<toast activationType="protocol" launch="1a:b"/>"#,
         ] {
             assert_eq!(link(x), None, "{x}");
+        }
+    }
+    #[test]
+    fn finds_what_to_tell_the_sender() {
+        let to = |l: &str| Some(l.to_string());
+        assert_eq!(args(r#"<toast launch="0|0|Default|https://example.com/|a&amp;b"><visual/></toast>"#), to("0|0|Default|https://example.com/|a&b"));
+        assert_eq!(args("<toast activationType='Foreground' launch='chat=1'/>"), to("chat=1"));
+        assert_eq!(args(r#"<toast activationType="background" launch="chat=1"/>"#), to("chat=1"));
+        for x in [
+            "",
+            "<toast",
+            "<toast>",
+            "<toasts launch=\"a\"/>",
+            r#"<toast launch=""/>"#,
+            r#"<toast activationType="protocol" launch="https://example.com"/>"#,
+            r#"<toast activationType="protocol" launch="C:\Windows\notepad.exe"/>"#,
+            r#"<toast><actions><action launch="a"/></actions></toast>"#,
+        ] {
+            assert_eq!(args(x), None, "{x}");
+        }
+    }
+    #[test]
+    fn finds_who_is_told() {
+        let m = r#"<Package><Applications><Application Id="A" Executable="a.exe"><Extensions/></Application>
+            <Application Executable="b.exe" Id="B"><Extensions><desktop:Extension Category="windows.toastNotificationActivation">
+            <desktop:ToastNotificationActivation ToastActivatorCLSID="816EB0E0-F985-4919-BDA3-315878A4ED80" /></desktop:Extension></Extensions></Application></Applications></Package>"#;
+        assert_eq!(activator(m, "B").as_deref(), Some("816EB0E0-F985-4919-BDA3-315878A4ED80"));
+        // The one next to it does not count.
+        for (x, app) in [(m, "A"), (m, "C"), ("", "A"), ("<Application Id=\"A\"", "A"), ("<Application Id=\"A\"><d:ToastNotificationActivation", "A")] {
+            assert_eq!(activator(x, app), None, "{app}");
         }
     }
     #[test]

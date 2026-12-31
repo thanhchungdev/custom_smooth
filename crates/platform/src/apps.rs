@@ -330,6 +330,35 @@ pub fn sender_name(id: &str) -> String {
     let own = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|root| reg_text(root, &key, "DisplayName"));
     own.filter(|n| !n.is_empty() && !n.starts_with("ms-resource:") && !n.starts_with('@')).or_else(|| unsafe { item(id).ok()?.GetDisplayName(SIGDN_NORMALDISPLAY).ok().map(take) }).unwrap_or_default()
 }
+/// The class a program wants to be told through when one of its notifications is clicked.
+pub fn activator(id: &str) -> Option<GUID> {
+    let class = |s: String| unsafe { CLSIDFromString(&HSTRING::from(format!("{{{}}}", s.trim_matches(['{', '}'])))) }.ok();
+    let key = format!(r"Software\Classes\AppUserModelId\{id}");
+    if let Some(c) = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|root| reg_text(root, &key, "CustomActivator")).and_then(class) {
+        return Some(c);
+    }
+    if let Some((_, app)) = id.split_once('!') {
+        let place = prop(&item(id).ok()?.cast().ok()?, &PACKAGE_PLACE);
+        let manifest = std::fs::read_to_string(Path::new(&place).join("AppxManifest.xml")).ok()?;
+        return smooth_core::toast::activator(&manifest, app).and_then(class);
+    }
+    // Only the shortcut itself says so, not what the list of apps makes of it.
+    [("APPDATA", 4), ("ProgramData", 4)].into_iter().find_map(|(root, deep)| shortcut_activator(&PathBuf::from(std::env::var_os(root)?).join(r"Microsoft\Windows\Start Menu\Programs"), id, deep))
+}
+fn shortcut_activator(dir: &Path, id: &str, deep: u32) -> Option<GUID> {
+    std::fs::read_dir(dir).ok()?.flatten().map(|f| f.path()).find_map(|p| {
+        if p.is_dir() {
+            return shortcut_activator(&p, id, deep.checked_sub(1)?);
+        }
+        if p.extension().is_none_or(|e| !e.eq_ignore_ascii_case("lnk")) {
+            return None;
+        }
+        unsafe {
+            let i: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(p.as_os_str()), None).ok()?;
+            (prop(&i, &PKEY_AppUserModel_ID) == id).then(|| i.GetCLSID(&PKEY_AppUserModel_ToastActivatorCLSID).ok())?
+        }
+    })
+}
 /// The picture a program registered for its notifications, when it is no app Windows knows.
 pub fn sender_icon(id: &str) -> Option<Pixels> {
     let key = format!(r"Software\Classes\AppUserModelId\{id}");

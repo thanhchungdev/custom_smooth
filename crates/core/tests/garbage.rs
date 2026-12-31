@@ -103,6 +103,8 @@ fn plan_limits() {
     );
     feed(&[r#"<toast><visual><image placement="appLogoOverride" hint-crop="circle" src="file:///C%3A/a%C4%85.png"/></visual></toast>"#], |t| drop(smooth_core::toast::face(t)));
     feed(&[r#"<toast activationType="protocol" launch="ms-settings:a&amp;b"><visual/></toast>"#], |t| drop(smooth_core::toast::link(t)));
+    feed(&[r#"<toast activationType="foreground" launch="chat=1&amp;b"><visual/></toast>"#], |t| drop(smooth_core::toast::args(t)));
+    feed(&[r#"<Application Id="A"><d:ToastNotificationActivation ToastActivatorCLSID="816EB0E0-F985-4919-BDA3-315878A4ED80" /></Application>"#], |t| drop(smooth_core::toast::activator(t, "A")));
     feed(
         &[
             r#"{"timestamp":"2026-12-24T10:00:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":81.0,"window_minutes":300,"resets_at":1782300000},"secondary":{"used_percent":61.0,"window_minutes":10080,"resets_in_seconds":4000},"plan_type":"plus"}}}"#,

@@ -2,7 +2,7 @@
 use crate::sqlite::Db;
 use crate::Post;
 use smooth_core::looks::Looks;
-use smooth_core::toast::{face, lines, link, Face};
+use smooth_core::toast::{args, face, lines, link, Face};
 use std::collections::HashSet;
 use std::ffi::CStr;
 use std::fs::File;
@@ -10,6 +10,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, SystemTime};
 use windows::core::*;
+use windows::Win32::System::Com::{CoAllowSetForegroundWindow, CoCreateInstance, CLSCTX_LOCAL_SERVER};
+use windows::Win32::UI::Notifications::INotificationActivationCallback;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
 
@@ -25,6 +27,8 @@ pub struct Note {
     pub face: Option<Face>,
     /// Where a click leads, when the notification says so itself.
     pub link: Option<String>,
+    /// Otherwise what the program that sent it wants to be told on a click.
+    pub args: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -78,6 +82,7 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
             face: face(&xml),
             link: link(&xml),
+            args: args(&xml),
         });
     }
     Some(out)
@@ -105,7 +110,22 @@ fn ask(n: &UserNotification) -> Result<Note> {
         at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
         face: None,
         link: None,
+        args: None,
     })
+}
+
+/// Tell the program that sent a notification that it was clicked, the way Windows does. It then shows what
+/// the notification is about, and is started for that if need be. `false` when it cannot be told.
+/// Takes as long as that program does.
+pub fn activate(aumid: &str, args: &str) -> bool {
+    crate::apps::activator(aumid).is_some_and(|class| tell(&class, aumid, args).is_ok())
+}
+fn tell(class: &GUID, aumid: &str, args: &str) -> Result<()> {
+    unsafe {
+        let to: INotificationActivationCallback = CoCreateInstance(class, None, CLSCTX_LOCAL_SERVER)?;
+        let _ = CoAllowSetForegroundWindow(&to, None);
+        to.Activate(&HSTRING::from(aumid), &HSTRING::from(args), &[])
+    }
 }
 
 /// Removing or clearing a notification through the listener does not always take: Windows keeps handing
@@ -212,6 +232,42 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Notifications::*;
+
+    /// Stands in for a program that wants to know about clicks.
+    #[implement(INotificationActivationCallback, IClassFactory)]
+    struct Program(std::sync::mpsc::Sender<(String, String)>);
+    impl INotificationActivationCallback_Impl for Program_Impl {
+        fn Activate(&self, aumid: &PCWSTR, args: &PCWSTR, _: *const NOTIFICATION_USER_INPUT_DATA, _: u32) -> Result<()> {
+            let _ = self.0.send(unsafe { (aumid.to_string()?, args.to_string()?) });
+            Ok(())
+        }
+    }
+    impl IClassFactory_Impl for Program_Impl {
+        fn CreateInstance(&self, _: Ref<IUnknown>, id: *const GUID, out: *mut *mut std::ffi::c_void) -> Result<()> {
+            let me: INotificationActivationCallback = Program(self.0.clone()).into();
+            unsafe { me.query(id, out).ok() }
+        }
+        fn LockServer(&self, _: BOOL) -> Result<()> {
+            Ok(())
+        }
+    }
+    #[test]
+    fn the_sender_is_told_about_a_click() {
+        const CLASS: GUID = GUID::from_u128(0x5b0c0e52_6d0f_4c0e_9b57_2f6d3a1c7e41);
+        let (tx, rx) = channel();
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            assert!(tell(&CLASS, "Some.App", "chat=1").is_err(), "nobody is there yet");
+            let factory: IClassFactory = Program(tx).into();
+            let n = CoRegisterClassObject(&CLASS, &factory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE).unwrap();
+            let told = tell(&CLASS, "Some.App", "chat=1&name=Łukasz Nguyễn");
+            let _ = CoRevokeClassObject(n);
+            told.unwrap();
+        }
+        assert_eq!(rx.try_recv().unwrap(), ("Some.App".to_string(), "chat=1&name=Łukasz Nguyễn".to_string()));
+    }
 
     #[test]
     fn cleared_notifications_stay_gone_until_windows_drops_them() {
